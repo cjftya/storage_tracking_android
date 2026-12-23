@@ -83,6 +83,7 @@ app/src/main/java/com/core/storagetracking/
 
 ## 4. 빌드, 테스트 및 APK 직접 설치
 
+- 릴리즈 서명은 전용 PKCS#12 키를 사용합니다. 로컬 빌드에서는 환경 변수 `STORAGE_TRACKING_KEYSTORE`, `STORAGE_TRACKING_KEYSTORE_PASSWORD`를 지정하며, 키 없이 빌드할 경우 미서명 APK가 생성됩니다.
 - GitHub Actions: [Android APK 빌드](https://github.com/cjftya/storage_tracking_android/actions/workflows/android-apk.yml)에서 단위 테스트 및 릴리즈 APK 빌드를 실행할 수 있습니다.
 
 ### 빌드 및 단위 테스트

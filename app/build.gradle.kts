@@ -20,10 +20,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release keys are supplied from private local files or CI secrets.
+    // Without them, assembleRelease produces an unsigned APK, never a debug-signed release.
+    val releaseKeyPath = providers.environmentVariable("STORAGE_TRACKING_KEYSTORE").orNull
+    val releaseKeyPassword = providers.environmentVariable("STORAGE_TRACKING_KEYSTORE_PASSWORD").orNull
+    if (!releaseKeyPath.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeyPath)
+            storePassword = releaseKeyPassword
+            keyAlias = "storage-tracking-release"
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

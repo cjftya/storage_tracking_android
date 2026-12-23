@@ -6,34 +6,78 @@ on:
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: android-apk-main
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install SDK
-        run: sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
-      - name: Build and test
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
-      - name: Verify APK
+        shell: bash
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
-          test -s "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          sdkmanager=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          test -x "$sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" --install 'platforms;android-36.1' 'build-tools;36.0.0'
+      - name: Build and test
+        env:
+          RELEASE_KEY_B64: ${{ secrets.STORAGE_TRACKING_RELEASE_KEYSTORE }}
+          STORAGE_TRACKING_KEYSTORE_PASSWORD: ${{ secrets.STORAGE_TRACKING_RELEASE_PASSWORD }}
+        run: |
+          if [[ -n "$RELEASE_KEY_B64" && -n "$STORAGE_TRACKING_KEYSTORE_PASSWORD" ]]; then
+            umask 077
+            export STORAGE_TRACKING_KEYSTORE="$RUNNER_TEMP/storage-tracking-release.p12"
+            printf '%s' "$RELEASE_KEY_B64" | base64 --decode > "$STORAGE_TRACKING_KEYSTORE"
+            trap 'rm -f "$STORAGE_TRACKING_KEYSTORE"' EXIT
+          fi
+          bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Prepare APK
+        id: apk
+        shell: bash
+        run: |
           mkdir -p dist
-          cp "$apk" dist/storage_tracking_android_v1.1_release.apk
+          if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+            apk=app/build/outputs/apk/release/app-release.apk
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apk-certs.txt"
+            grep -qi '817b4e06d8879a4d935ce982fd69bb608b4b5de84e35d45bfd33caaca1acfb36' "$RUNNER_TEMP/apk-certs.txt"
+            cp "$apk" dist/storage_tracking_android_v1.1_release.apk
+            echo 'signed=true' >> "$GITHUB_OUTPUT"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk dist/storage_tracking_android_v1.1_unsigned.apk
+            cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" dist/apksigner.jar
+            echo 'signed=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: storage-tracking-android-v1.1
-          path: dist/storage_tracking_android_v1.1_release.apk
+          path: dist/
           if-no-files-found: error
+      - name: Publish signed APK and update README
+        if: steps.apk.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          mkdir -p releases
+          cp dist/storage_tracking_android_v1.1_release.apk releases/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          s = p.read_text()
+          s = s.replace("> 현재 소스는 v1.1(백그라운드 스캔 지원)입니다. 아래 APK는 기존 v1.0이며, 새 APK 빌드 및 서명 확인 후 다운로드 링크를 갱신합니다.", "> v1.1부터 전용 릴리즈 키를 사용합니다. 기존 v1.0 디버그 서명 APK에서 업데이트하려면 기존 앱 삭제 후 재설치가 필요할 수 있습니다.")
+          s = s.replace("storage_tracking_android_v1.0_release.apk", "storage_tracking_android_v1.1_release.apk")
+          p.write_text(s)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add releases/storage_tracking_android_v1.1_release.apk README.md
+          git diff --cached --quiet || git commit -m 'Publish signed Storage Tracking Android v1.1 APK'
+          git push origin HEAD:main
