@@ -1,4 +1,4 @@
-# Storage Tracking Android (v1.0)
+# Storage Tracking Android (v1.1)
 
 <p align="left">
   <img src="app/src/main/res/mipmap-xxxhdpi/icon.png" width="96" height="96" alt="Storage Tracking Android Icon" />
@@ -7,7 +7,7 @@
 Android 로컬 및 이동식 공유 저장소에서 **어느 폴더와 파일이 저장 공간을 얼마나 사용하고 있는지** 폴더·파일 단위로 정확하고 빠르게 확인하는 읽기 전용 네이티브 Android 애플리케이션입니다.
 
 ### 📥 릴리즈 APK 바로 다운로드
-> 아래 APK는 기존 v1.0 릴리즈입니다. Foreground Service 변경은 새 APK 빌드 후 반영됩니다.
+> 현재 소스는 v1.1(백그라운드 스캔 지원)입니다. 아래 APK는 기존 v1.0이며, 새 APK 빌드 및 서명 확인 후 다운로드 링크를 갱신합니다.
 - **[📦 storage_tracking_android_v1.0_release.apk 다운로드](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.0_release.apk)** ([저장소 내 파일 보기](releases/storage_tracking_android_v1.0_release.apk))
 
 - **기능 기준**: [cjftya/storage_tracking](https://github.com/cjftya/storage_tracking) (v1.2 사양 대응)
@@ -82,6 +82,8 @@ app/src/main/java/com/core/storagetracking/
 ---
 
 ## 4. 빌드, 테스트 및 APK 직접 설치
+
+- GitHub Actions: [Android APK 빌드](https://github.com/cjftya/storage_tracking_android/actions/workflows/android-apk.yml)에서 단위 테스트 및 릴리즈 APK 빌드를 실행할 수 있습니다.
 
 ### 빌드 및 단위 테스트
 ```powershell

@@ -1,0 +1,39 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-apk-main
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+      - name: Build and test
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify APK
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          mkdir -p dist
+          cp "$apk" dist/storage_tracking_android_v1.1_release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storage-tracking-android-v1.1
+          path: dist/storage_tracking_android_v1.1_release.apk
+          if-no-files-found: error
