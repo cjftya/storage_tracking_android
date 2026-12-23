@@ -7,8 +7,8 @@
 Android 로컬 및 이동식 공유 저장소에서 **어느 폴더와 파일이 저장 공간을 얼마나 사용하고 있는지** 폴더·파일 단위로 정확하고 빠르게 확인하는 읽기 전용 네이티브 Android 애플리케이션입니다.
 
 ### 📥 릴리즈 APK 바로 다운로드
-> 현재 소스는 v1.1(백그라운드 스캔 지원)입니다. 아래 APK는 기존 v1.0이며, 새 APK 빌드 및 서명 확인 후 다운로드 링크를 갱신합니다.
-- **[📦 storage_tracking_android_v1.0_release.apk 다운로드](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.0_release.apk)** ([저장소 내 파일 보기](releases/storage_tracking_android_v1.0_release.apk))
+> v1.1부터 전용 릴리즈 키를 사용합니다. 기존 v1.0 디버그 서명 APK에서 업데이트하려면 기존 앱 삭제 후 재설치가 필요할 수 있습니다.
+- **[📦 storage_tracking_android_v1.1_release.apk 다운로드](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.1_release.apk)** ([저장소 내 파일 보기](releases/storage_tracking_android_v1.1_release.apk))
 
 - **기능 기준**: [cjftya/storage_tracking](https://github.com/cjftya/storage_tracking) (v1.2 사양 대응)
 - **절대 원칙**: 파일 본문을 읽거나 해시를 계산하지 않으며, 파일을 수정·이동·삭제하지 않습니다.
@@ -99,12 +99,12 @@ app/src/main/java/com/core/storagetracking/
 ```
 
 ### APK 다운로드 및 기기 설치
-- **GitHub에서 Release APK 바로 다운로드**: [storage_tracking_android_v1.0_release.apk](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.0_release.apk)
-- **생성된 Release APK 경로**: `app/build/outputs/apk/release/app-release.apk` (또는 `releases/storage_tracking_android_v1.0_release.apk`)
+- **GitHub에서 Release APK 바로 다운로드**: [storage_tracking_android_v1.1_release.apk](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.1_release.apk)
+- **생성된 Release APK 경로**: `app/build/outputs/apk/release/app-release.apk` (또는 `releases/storage_tracking_android_v1.1_release.apk`)
 - **생성된 Debug APK 경로**: `app/build/outputs/apk/debug/app-debug.apk`
 - **ADB 연결 기기에 직접 설치**:
   ```powershell
-  adb install -r releases\storage_tracking_android_v1.0_release.apk
+  adb install -r releases\storage_tracking_android_v1.1_release.apk
   ```
 - 또는 APK 파일을 Android 기기에서 다운로드한 뒤 파일 관리자에서 바로 실행하여 설치할 수 있습니다. 설치 후 앱 상단의 **Grant access**를 눌러 저장소 접근 권한을 허용하고 **Scan / Restart**를 눌러 스캔을 실행합니다.
 
