@@ -7,6 +7,7 @@
 Android 로컬 및 이동식 공유 저장소에서 **어느 폴더와 파일이 저장 공간을 얼마나 사용하고 있는지** 폴더·파일 단위로 정확하고 빠르게 확인하는 읽기 전용 네이티브 Android 애플리케이션입니다.
 
 ### 📥 릴리즈 APK 바로 다운로드
+> 아래 APK는 기존 v1.0 릴리즈입니다. Foreground Service 변경은 새 APK 빌드 후 반영됩니다.
 - **[📦 storage_tracking_android_v1.0_release.apk 다운로드](https://github.com/cjftya/storage_tracking_android/raw/main/releases/storage_tracking_android_v1.0_release.apk)** ([저장소 내 파일 보기](releases/storage_tracking_android_v1.0_release.apk))
 
 - **기능 기준**: [cjftya/storage_tracking](https://github.com/cjftya/storage_tracking) (v1.2 사양 대응)
@@ -36,6 +37,8 @@ Android 로컬 및 이동식 공유 저장소에서 **어느 폴더와 파일이
 - **폴더 길게 누르기(Long press) 메뉴 및 파일 관리자 선택**: 트리의 폴더를 길게 누르면 **폴더 열기**, **폴더 보고서 내보내기 (.md)**, **제외 목록에 추가**, **경로 복사** 메뉴가 열립니다. 폴더 열기 시 기기에 설치된 파일 관리자 목록을 앱 아이콘과 함께 표시하여 선택 실행할 수 있습니다.
 - **경량화된 Markdown (`.md`) 보고서 내보내기**: 스캔 결과가 있을 때 하단 상태 바의 `Report (.md)` 버튼, 스캔 완료 다이얼로그, 또는 특정 폴더 길게 누르기 메뉴에서 Android SAF 문서 저장소(`CreateDocument`)를 통해 요약·메타데이터·상위 15개 폴더/대용량 파일 표·요약 트리(최대 깊이 3, 폴더당 최대 15개, 최대 150항목)가 포함된 간결한 Markdown 보고서를 빠르게 저장할 수 있습니다.
 
+- **백그라운드 스캔**: 스캔 시작 시 `dataSync` Foreground Service에서 작업을 실행합니다. 홈 이동, 화면 꺼짐, 최근 앱 목록에서 제거 후에도 일반적인 상황에서는 스캔이 계속되며, 알림에서 진행 건수 확인·취소·앱 열기가 가능합니다. 스캔 종료 시 서비스와 WakeLock을 해제하고 완료/취소/실패 알림을 표시합니다. 앱으로 돌아오면 동일 프로세스의 진행 상태와 결과에 다시 연결됩니다. Android 13+에서 알림을 거부해도 서비스 실행은 가능하지만 알림창에서 상태 확인은 제한됩니다. Android 15+의 백그라운드 실행 제한 및 시스템·사용자에 의한 프로세스 종료가 적용되며, 프로세스가 종료되면 메모리의 스캔 결과도 사라집니다. 자동 재시작은 하지 않습니다.
+
 ---
 
 ## 2. Android 저장소 권한 및 한계
@@ -60,7 +63,8 @@ Android 로컬 및 이동식 공유 저장소에서 **어느 폴더와 파일이
 app/src/main/java/com/core/storagetracking/
   ui/                 # MainActivity, FolderPickerDialog, TreeNodeAdapter,
                       # FolderTreeState, FileTreeState, TreeRowItem
-  viewmodel/          # ScannerViewModel (모드 전환, 1000ms 주기 폴링, 회전 시 수명 유지)
+  viewmodel/          # ScannerViewModel (모드 전환, 1000ms 주기 폴링, 세션 재연결)
+  service/            # ScanSession (프로세스 내 결과 유지), ScanForegroundService
   scan/
     folder/           # FolderConfig, DirectoryDelta, FolderProgress, FolderSummary,
                       # FolderNode, FolderScanner, FolderResultStore, FolderScanController
@@ -100,3 +104,4 @@ app/src/main/java/com/core/storagetracking/
   adb install -r releases\storage_tracking_android_v1.0_release.apk
   ```
 - 또는 APK 파일을 Android 기기에서 다운로드한 뒤 파일 관리자에서 바로 실행하여 설치할 수 있습니다. 설치 후 앱 상단의 **Grant access**를 눌러 저장소 접근 권한을 허용하고 **Scan / Restart**를 눌러 스캔을 실행합니다.
+
