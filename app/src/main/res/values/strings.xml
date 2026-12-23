@@ -94,4 +94,14 @@
     <string name="picker_subfolders_restricted">Subfolders (access restricted or permission needed)</string>
     <string name="picker_access_restricted">Access restricted or storage permission needed</string>
     <string name="picker_empty_subfolders">No subfolders inside this directory</string>
+    <string name="scan_notification_channel">Storage scan</string>
+    <string name="scan_notification_running">Scanning storage…</string>
+    <string name="scan_notification_count">%,d files scanned</string>
+    <string name="scan_notification_cancel">Cancel scan</string>
+    <string name="scan_notification_complete">Scan finished</string>
+    <string name="scan_notification_cancelled">Scan cancelled</string>
+    <string name="scan_notification_failed">Scan failed</string>
+    <string name="scan_notification_timeout">Scan stopped: background time limit</string>
+    <string name="scan_notification_partial">Scan finished with partial results</string>
 </resources>
+

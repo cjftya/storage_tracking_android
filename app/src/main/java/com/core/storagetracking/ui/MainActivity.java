@@ -39,6 +39,11 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.lifecycle.ViewModel;
+import androidx.core.content.ContextCompat;
+import android.content.pm.PackageManager;
+import com.core.storagetracking.service.ScanForegroundService;
+import com.core.storagetracking.service.ScanSession;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -130,6 +135,12 @@ public class MainActivity extends AppCompatActivity {
                         triggerVolumeDiscovery(false);
                     });
 
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                // Notification permission is not a prerequisite for foreground service execution.
+                startScanFromUi();
+            });
+
     private final ActivityResultLauncher<String> createReportLauncher =
             registerForActivityResult(
                     new ActivityResultContracts.CreateDocument("text/markdown"),
@@ -179,12 +190,20 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
 
-        viewModel = new ViewModelProvider(this).get(ScannerViewModel.class);
+        Context app = getApplicationContext();
+        viewModel = new ViewModelProvider(this, new ViewModelProvider.Factory() {
+            @NonNull
+            @Override
+            public <T extends ViewModel> T create(@NonNull Class<T> modelClass) {
+                return modelClass.cast(new ScannerViewModel(ScanSession.process(),
+                        id -> ScanForegroundService.launch(app, id)));
+            }
+        }).get(ScannerViewModel.class);
         bindViews();
         setupListeners();
 
         updatePermissionBanner();
-        if (savedInstanceState == null && viewModel.getDiscovery().getVolumes().isEmpty()) {
+        if (!viewModel.isDiscovering() && (viewModel.getDiscovery() == null || viewModel.getDiscovery().getVolumes().isEmpty())) {
             triggerVolumeDiscovery(true);
         } else {
             renderStateFromViewModel();
@@ -195,6 +214,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         updatePermissionBanner();
+        viewModel.tick();
+        renderStateFromViewModel();
         startPeriodicTimer();
     }
 
@@ -346,15 +367,14 @@ public class MainActivity extends AppCompatActivity {
         });
 
         buttonScanRestart.setOnClickListener(v -> {
-            try {
-                viewModel.startScan();
-                renderStateFromViewModel();
-            } catch (IllegalArgumentException | IllegalStateException e) {
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.dialog_invalid_settings)
-                        .setMessage(e.getMessage())
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
+            if (Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    && !getPreferences(MODE_PRIVATE).getBoolean("notification_requested", false)) {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("notification_requested", true).apply();
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            } else {
+                startScanFromUi();
             }
         });
 
@@ -364,6 +384,19 @@ public class MainActivity extends AppCompatActivity {
         });
 
         buttonExportReport.setOnClickListener(v -> requestExportMarkdownReport(null));
+    }
+
+    private void startScanFromUi() {
+        try {
+            viewModel.startScan();
+            renderStateFromViewModel();
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialog_invalid_settings)
+                    .setMessage(e.getMessage())
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+        }
     }
 
     private void updatePermissionBanner() {
@@ -906,3 +939,4 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 }
+

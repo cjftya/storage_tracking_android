@@ -23,11 +23,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.locks.ReentrantLock;
+import com.core.storagetracking.service.ScanSession;
+import java.util.function.IntConsumer;
 
 /**
- * Coordinates scan mode, scope configuration, independent controllers, and 1,000ms UI updates.
- * Survives Activity configuration changes (e.g. screen rotation) without restarting scans.
+ * Coordinates scan mode, scope configuration, process-owned snapshots, and 1,000ms UI updates.
+ * Reattaches to the same session after Activity recreation without restarting scans.
  */
 public final class ScannerViewModel extends ViewModel {
     public static final String MODE_FOLDER = "folder";
@@ -228,12 +229,15 @@ public final class ScannerViewModel extends ViewModel {
         }
     }
 
-    private final ReentrantLock scanLock = new ReentrantLock();
+    private final ScanSession session;
+    private final IntConsumer launcher;
+    private final boolean ownsSession;
+    private ScanSession.Run attachedRun;
     private final FolderTreeState folderTreeState = new FolderTreeState();
     private final FileTreeState fileTreeState = new FileTreeState();
 
     private String scanMode = MODE_FOLDER;
-    private FolderScanController folderController = new FolderScanController(scanLock);
+    private FolderScanController folderController;
     private FileScanController fileController = null;
 
     private StorageDiscovery discovery = new StorageDiscovery(
@@ -261,6 +265,72 @@ public final class ScannerViewModel extends ViewModel {
     private String statusText = "Select a folder to scan.";
     private StatusUiInfo statusUiInfo = simpleStatus(StatusKind.SELECT_FOLDER, "");
     private String currentPathText = "";
+
+    /** Standalone launcher retained for JVM scanner tests. */
+    public ScannerViewModel() {
+        this.session = new ScanSession();
+        this.launcher = session::start;
+        this.ownsSession = true;
+    }
+
+    public ScannerViewModel(ScanSession session, IntConsumer launcher) {
+        this.session = session;
+        this.launcher = launcher;
+        this.ownsSession = false;
+        syncSession();
+        tick();
+    }
+
+    private void syncSession() {
+        ScanSession.Run run = session.current();
+        if (run == null) return;
+        if (run != attachedRun) {
+            attachedRun = run;
+            scanMode = run.isFolder() ? MODE_FOLDER : MODE_FILE;
+            activeScanRoot = run.root;
+            selectedFolder = run.root;
+            excludedPathsText = run.exclusions;
+            minSizeMibText = run.minSizeMib;
+            folderController = null;
+            fileController = null;
+            runId = null;
+            presentedRunId = null;
+            notifiedRunId = null;
+            pendingNotice = null;
+            folderTreeState.reset(null, null);
+            fileTreeState.reset(null, null);
+        }
+        if (run.launchError() != null) {
+            currentPathText = run.launchError();
+            scanning = false;
+            cancelEnabled = false;
+            statusText = run.launchError();
+            statusUiInfo = simpleStatus(StatusKind.FAILED, run.launchError());
+            return;
+        }
+        if (run.isPending()) {
+            scanning = true;
+            cancelEnabled = !run.isCancelRequested();
+            statusText = run.isCancelRequested() ? "Cancelling…" : "Scanning…";
+            statusUiInfo = simpleStatus(run.isCancelRequested() ? StatusKind.CANCELLING : StatusKind.SCANNING_STARTING, "");
+            return;
+        }
+        if (runId == null) {
+            folderController = run.folderController();
+            fileController = run.fileController();
+            if (folderController != null) {
+                FolderScanController.RunSnapshot snapshot = folderController.snapshot();
+                runId = snapshot.getRunId();
+                folderTreeState.reset(snapshot.getStore(), runId);
+            } else {
+                FileScanController.RunSnapshot snapshot = fileController.snapshot();
+                runId = snapshot.getRunId();
+                fileTreeState.reset(snapshot.getStore(), runId);
+            }
+        }
+        scanning = !run.isFinished();
+        cancelEnabled = scanning && !run.isCancelRequested();
+    }
 
     private static StatusUiInfo simpleStatus(StatusKind kind, String detail) {
         return new StatusUiInfo(kind, true, 0L, 0L, 0L, 0L, 0L, 0L, 0.0, detail);
@@ -302,17 +372,13 @@ public final class ScannerViewModel extends ViewModel {
         if (mode.equals(scanMode)) {
             return;
         }
-        closeActiveController();
+        session.clear();
+        attachedRun = null;
         folderTreeState.reset(null, null);
         fileTreeState.reset(null, null);
         this.scanMode = mode;
-        if (MODE_FOLDER.equals(mode)) {
-            folderController = new FolderScanController(scanLock);
-            fileController = null;
-        } else {
-            fileController = new FileScanController(scanLock);
-            folderController = null;
-        }
+        folderController = null;
+        fileController = null;
         this.runId = null;
         this.activeScanRoot = null;
         this.presentedRunId = null;
@@ -332,7 +398,7 @@ public final class ScannerViewModel extends ViewModel {
     public void setDiscovery(StorageDiscovery discovery, boolean initial) {
         this.discovery = discovery;
         this.discovering = false;
-        if (initial && excludedPathsText.isEmpty() && discovery != null && !discovery.getDefaultExclusions().isEmpty()) {
+        if (initial && attachedRun == null && excludedPathsText.isEmpty() && discovery != null && !discovery.getDefaultExclusions().isEmpty()) {
             this.excludedPathsText = String.join("\n", discovery.getDefaultExclusions()) + "\n";
         }
         if (!hasSelectedFolder() && discovery != null) {
@@ -341,7 +407,7 @@ public final class ScannerViewModel extends ViewModel {
                 this.selectedFolder = PathPolicy.pathKey(defaultFolder);
             }
         }
-        if (runId == null) {
+        if (runId == null && !scanning && attachedRun == null) {
             boolean hasFolder = hasSelectedFolder();
             this.statusText = hasFolder ? "Ready" : "Select a folder to scan.";
             this.statusUiInfo = simpleStatus(hasFolder ? StatusKind.READY : StatusKind.SELECT_FOLDER, "");
@@ -357,7 +423,7 @@ public final class ScannerViewModel extends ViewModel {
 
     public void markDiscovering() {
         this.discovering = true;
-        if (runId == null) {
+        if (runId == null && !scanning && attachedRun == null) {
             this.statusText = "Checking drives…";
             this.statusUiInfo = simpleStatus(StatusKind.CHECKING_DRIVES, "");
         }
@@ -380,7 +446,7 @@ public final class ScannerViewModel extends ViewModel {
             return;
         }
         this.selectedFolder = PathPolicy.pathKey(folderPath);
-        if (runId == null && !discovering && discovery != null) {
+        if (runId == null && !scanning && !discovering && discovery != null) {
             this.statusText = "Ready";
             this.statusUiInfo = simpleStatus(StatusKind.READY, "");
         }
@@ -388,7 +454,7 @@ public final class ScannerViewModel extends ViewModel {
 
     public void clearSelectedFolder() {
         this.selectedFolder = null;
-        if (runId == null && !discovering && discovery != null) {
+        if (runId == null && !scanning && !discovering && discovery != null) {
             this.statusText = "Select a folder to scan.";
             this.statusUiInfo = simpleStatus(StatusKind.SELECT_FOLDER, "");
         }
@@ -474,7 +540,7 @@ public final class ScannerViewModel extends ViewModel {
     }
 
     public boolean hasRunStarted() {
-        return runId != null;
+        return attachedRun != null;
     }
 
     public boolean canExportReport() {
@@ -545,50 +611,44 @@ public final class ScannerViewModel extends ViewModel {
         List<String> effectiveExclusions = StorageVolumeProvider.mergeExclusions(discovery, parsedExclusions);
         List<String> boundaries = discovery.getBoundaryPaths();
 
+        FolderConfig folder = null;
+        FileScanConfig file = null;
         if (MODE_FOLDER.equals(scanMode)) {
-            FolderConfig config = new FolderConfig(roots, effectiveExclusions, boundaries);
-            FolderScanController.RunSnapshot snapshot = folderController.start(config);
-            this.runId = snapshot.getRunId();
-            this.activeScanRoot = targetRoot;
-            this.presentedRunId = null;
-            this.notifiedRunId = null;
-            this.pendingNotice = null;
-            this.folderTreeState.reset(snapshot.getStore(), snapshot.getRunId());
+            folder = new FolderConfig(roots, effectiveExclusions, boundaries);
         } else {
             long minSizeBytes = SizeConverter.mibToBytes(minSizeMibText);
-            FileScanConfig config = new FileScanConfig(roots, minSizeBytes, effectiveExclusions, boundaries);
-            FileScanController.RunSnapshot snapshot = fileController.start(config);
-            this.runId = snapshot.getRunId();
-            this.activeScanRoot = targetRoot;
-            this.presentedRunId = null;
-            this.notifiedRunId = null;
-            this.pendingNotice = null;
-            this.fileTreeState.reset(snapshot.getStore(), snapshot.getRunId());
+            file = new FileScanConfig(roots, minSizeBytes, effectiveExclusions, boundaries);
         }
-
-        this.cancelEnabled = true;
-        this.scanning = true;
-        this.statusText = "Scanning…";
-        this.statusUiInfo = simpleStatus(StatusKind.SCANNING_STARTING, "");
-        this.currentPathText = "";
+        ScanSession.Run run = session.prepare(folder, file, targetRoot, excludedPathsText, minSizeMibText);
+        try {
+            launcher.accept(run.id);
+        } catch (RuntimeException e) {
+            session.fail(run.id, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            syncSession();
+            throw new IllegalStateException(statusText, e);
+        }
+        currentPathText = "";
+        syncSession();
     }
 
     public void cancelScan() {
-        if (MODE_FOLDER.equals(scanMode) && folderController != null) {
-            folderController.cancel();
-        } else if (MODE_FILE.equals(scanMode) && fileController != null) {
-            fileController.cancel();
-        }
-        this.cancelEnabled = false;
-        this.statusText = "Cancelling…";
-        this.statusUiInfo = simpleStatus(StatusKind.CANCELLING, "");
+        if (attachedRun != null) session.cancel(attachedRun.id);
+        cancelEnabled = false;
+        statusText = "Cancelling…";
+        statusUiInfo = simpleStatus(StatusKind.CANCELLING, "");
     }
 
     public void tick() {
+        syncSession();
+        if (attachedRun != null && (attachedRun.isPending() || attachedRun.launchError() != null)) return;
         if (MODE_FOLDER.equals(scanMode)) {
             tickFolderMode();
         } else {
             tickFileMode();
+        }
+        if (scanning && attachedRun != null && attachedRun.isCancelRequested()) {
+            statusText = "Cancelling…";
+            statusUiInfo = simpleStatus(StatusKind.CANCELLING, "");
         }
     }
 
@@ -810,7 +870,7 @@ public final class ScannerViewModel extends ViewModel {
                         ? folderController.snapshot().getStore() : null)
                 : (fileController != null && fileController.snapshot() != null
                         ? fileController.snapshot().getStore() : null);
-        if (activeStore != notice.getStoreIdentity()) {
+        if (activeStore != notice.getStoreIdentity() || attachedRun == null || !attachedRun.consumeCompletion()) {
             return null;
         }
         return notice;
@@ -866,18 +926,9 @@ public final class ScannerViewModel extends ViewModel {
         return result;
     }
 
-    private void closeActiveController() {
-        if (folderController != null) {
-            folderController.close();
-        }
-        if (fileController != null) {
-            fileController.close();
-        }
-    }
-
     @Override
     protected void onCleared() {
         super.onCleared();
-        closeActiveController();
+        if (ownsSession) session.clear();
     }
 }
